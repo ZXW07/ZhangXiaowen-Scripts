@@ -1,0 +1,928 @@
+/**
+ * JSFX Name: VahahaVintageVerb Simple
+ * About: VintageVerb 风格算法混响，5 种空间模式、3 种色彩、4 组预设。
+ * Author: ZhangXiaowen
+ * Repository: GitHub > ZXW07 > ZhangXiaowen-Scripts
+ * Repository URI: https://github.com/ZXW07/ZhangXiaowen-Scripts
+ * Licence: GPL v3
+ * Version: 1.0.0
+ */
+
+desc: VahahaVintageVerb Simple
+author: ZhangXiaowen
+version: 1.0.0
+provides:
+  . > ../../Reverb/VahahaVintageVerb Simple.jsfx
+about:
+  VintageVerb 风格的算法混响。提供 5 种空间模式（Concert Hall、Bright Hall、Plate、Room、Chamber）、
+  3 种时代色彩（1970s、1980s、NOW）和 4 组预设。
+  可调 Mix、Predelay、Decay、高频/低频塑形、Size、Attack、Early/Late Diffusion、
+  调制速率与深度、HighCut/LowCut。
+changelog:
+  - 1.0.0: 首个版本，通过 ReaPack 发布。
+
+
+slider1:100<0,100,0.1>Mix (%)
+slider2:20<0,500,0.1>Predelay (ms)
+slider3:4<0.2,30,0.01>Decay (s)
+slider4:6000<200,20000,10>HighFreq (Hz)
+slider5:-24<-24,0,0.1>HighShelf (dB)
+slider6:300<50,2000,1>BassFreq (Hz)
+slider7:1.5<0.5,3,0.01>BassMult
+slider8:100<0,100,0.1>Size (%)
+slider9:50<0,100,0.1>Attack (%)
+slider10:100<0,100,0.1>Early Diff (%)
+slider11:100<0,100,0.1>Late Diff (%)
+slider12:2.53<0,10,0.01>Mod Rate (Hz)
+slider13:38<0,100,0.1>Mod Depth (%)
+slider14:8000<1000,20000,10>HighCut (Hz)
+slider15:10<10,2000,1>LowCut (Hz)
+slider16:0<0,4,1{Concert Hall,Bright Hall,Plate,Room,Chamber}>Mode
+slider17:0<0,2,1{1970s,1980s,NOW}>Color
+slider18:0<0,3,1{Default,Vocal,Drums,Ambient}>Preset
+
+options:no_meter
+
+@init
+
+pres_last = slider18;
+
+function mem_alloc(n) local(p)
+(
+  p = freemem;
+  freemem += n;
+  memset(p, 0, n);
+  p;
+);
+
+function dsp_eq_lp(f) local(w0, cw, sw, al, a0)
+(
+  w0 = 2*$pi*max(20, min(0.49*srate, f))/srate;
+  cw = cos(w0); sw = sin(w0); al = sw/(2*0.7071);
+  a0 = 1 + al;
+  lp_b0 = ((1 - cw)*0.5)/a0;
+  lp_b1 = (1 - cw)/a0;
+  lp_b2 = lp_b0;
+  lp_a1 = (-2*cw)/a0;
+  lp_a2 = (1 - al)/a0;
+);
+
+function dsp_eq_hp(f) local(w0, cw, sw, al, a0)
+(
+  w0 = 2*$pi*max(10, min(0.49*srate, f))/srate;
+  cw = cos(w0); sw = sin(w0); al = sw/(2*0.7071);
+  a0 = 1 + al;
+  hp_b0 = ((1 + cw)*0.5)/a0;
+  hp_b1 = -(1 + cw)/a0;
+  hp_b2 = hp_b0;
+  hp_a1 = (-2*cw)/a0;
+  hp_a2 = (1 - al)/a0;
+);
+
+function sin_lut(x) local(i2, f)
+(
+  x *= sin_n/(2*$pi);
+  i2 = x|0;
+  i2 < 0 ? i2 = 0;
+  i2 >= sin_n ? i2 = sin_n - 1;
+  f = x - i2;
+  sin_tab[i2] + (sin_tab[i2 + 1] - sin_tab[i2])*f;
+);
+
+NFDN   = 8;
+NAP    = 4;
+ER_N   = 12;
+IN_SC  = 0.35355339;
+OUT_SC = 0.5;
+
+max_fdn = ceil(0.20*srate) + 8;
+max_pd  = ceil(0.52*srate) + 8;
+max_er  = ceil(0.12*srate) + 8;
+
+ap_max  = ceil(0.024*srate) + 8;
+
+fdn_mem = mem_alloc(NFDN*max_fdn);
+pd_memL = mem_alloc(max_pd);     pd_memR = mem_alloc(max_pd);
+er_memL = mem_alloc(max_er);     er_memR = mem_alloc(max_er);
+ap_memL = mem_alloc(NAP*ap_max); ap_memR = mem_alloc(NAP*ap_max);
+
+hf_max  = ceil(0.004*srate) + 8;
+hf_memL = mem_alloc(3*hf_max);  hf_memR = mem_alloc(3*hf_max);
+hf_iL   = mem_alloc(3);         hf_iR   = mem_alloc(3);
+hf_d    = mem_alloc(3);         hf_dR   = mem_alloc(3);
+
+sin_n   = 1024;
+sin_tab = mem_alloc(sin_n + 1);
+
+fdn_len   = mem_alloc(NFDN);
+fdn_tgt   = mem_alloc(NFDN);
+fdn_g     = mem_alloc(NFDN);
+fdn_glo   = mem_alloc(NFDN);
+fdn_whi   = mem_alloc(NFDN);
+fdn_gt    = mem_alloc(NFDN);
+fdn_glot  = mem_alloc(NFDN);
+fdn_whit  = mem_alloc(NFDN);
+fdn_slo   = mem_alloc(NFDN);
+fdn_shi   = mem_alloc(NFDN);
+fdn_ph    = mem_alloc(NFDN);
+fdn_phinc = mem_alloc(NFDN);
+
+fdn_ph2    = mem_alloc(4);
+fdn_phinc2 = mem_alloc(4);
+fdn_f     = mem_alloc(NFDN);
+fdn_d     = mem_alloc(NFDN);
+fdn_ig    = mem_alloc(NFDN);
+fdn_bL    = mem_alloc(NFDN);
+fdn_bR    = mem_alloc(NFDN);
+tmp_base  = mem_alloc(NFDN);
+tmp_off   = mem_alloc(NFDN);
+
+er_posL  = mem_alloc(ER_N);  er_posR  = mem_alloc(ER_N);
+er_gainL = mem_alloc(ER_N);  er_gainR = mem_alloc(ER_N);
+
+ap_lenL = mem_alloc(NAP);  ap_lenR = mem_alloc(NAP);
+ap_iL   = mem_alloc(NAP);  ap_iR   = mem_alloc(NAP);
+
+ap_dL   = mem_alloc(NAP);  ap_dR   = mem_alloc(NAP);
+ap_dtL  = mem_alloc(NAP);  ap_dtR  = mem_alloc(NAP);
+
+mod_vmax = 0.1175;
+mod_vcap = mem_alloc(NFDN);
+
+dsp_i = 0;
+loop(NFDN,
+(
+  fdn_bL[dsp_i] = (dsp_i % 2) ? -1 : 1;
+  fdn_bR[dsp_i] = ((dsp_i % 4) < 2) ? 1 : -1;
+  fdn_ph[dsp_i] = 2*$pi*dsp_i/NFDN;
+  dsp_i += 1;
+));
+dsp_i = 0;
+loop(4,
+(
+  fdn_ph2[dsp_i] = 2*$pi*(dsp_i + 1)/5;
+  dsp_i += 1;
+));
+dsp_i = 0;
+loop(sin_n,
+(
+  sin_tab[dsp_i] = sin(2*$pi*dsp_i/sin_n);
+  dsp_i += 1;
+));
+sin_tab[sin_n] = 0;
+
+function er_taps(idx) local(i2, t0, dt, cv, gt, tm, g)
+(
+  idx <= 0 ? ( t0 = 6.5; dt = 4.6; cv = 0.30; gt = 0.050; ) :
+  idx == 1 ? ( t0 = 6.0; dt = 4.4; cv = 0.28; gt = 0.050; ) :
+  idx == 2 ? ( t0 = 7.0; dt = 5.6; cv = 0.30; gt = 0.070; ) :
+  idx == 3 ? ( t0 = 2.6; dt = 3.4; cv = 0.25; gt = 0.070; ) :
+             ( t0 = 3.0; dt = 2.4; cv = 0.18; gt = 0.035; );
+  i2 = 0;
+  loop(ER_N,
+  (
+    tm = t0 + dt*i2 + cv*i2*i2;
+    er_posL[i2] = min(max_er - 2, floor(tm*0.001*srate));
+    er_posR[i2] = min(max_er - 2, floor((tm*1.07 + 1.9)*0.001*srate));
+    g = max(0, 1 - gt*i2);
+    er_gainL[i2] = (i2 % 2) ? -g : g;
+    g = max(0, 1 - (gt + 0.005)*i2);
+    er_gainR[i2] = ((i2 % 3) == 0) ? -g : g;
+    i2 += 1;
+  ));
+);
+
+er_taps(slider16);
+
+tmp_off[0] = 0;   tmp_off[1] = 7;   tmp_off[2] = 13;  tmp_off[3] = 19;
+tmp_off[4] = 29;  tmp_off[5] = 37;  tmp_off[6] = 43;  tmp_off[7] = 53;
+
+ap_lenL[0] = max(2, floor(0.0047*srate));
+ap_lenL[1] = max(2, floor(0.0036*srate));
+ap_lenL[2] = max(2, floor(0.0028*srate));
+ap_lenL[3] = max(2, floor(0.0019*srate));
+ap_lenR[0] = max(2, floor(0.0053*srate));
+ap_lenR[1] = max(2, floor(0.0041*srate));
+ap_lenR[2] = max(2, floor(0.0032*srate));
+ap_lenR[3] = max(2, floor(0.0021*srate));
+
+hf_d[0] = max(2, floor(0.0019*srate));
+hf_d[1] = max(2, floor(0.0028*srate));
+hf_d[2] = max(2, floor(0.0036*srate));
+
+dsp_i = 0;
+loop(3,
+(
+  hf_dR[dsp_i] = max(2, floor(hf_d[dsp_i]*1.10));
+  dsp_i += 1;
+));
+hf_a = 1 - exp(-2*$pi*3000/srate);
+
+sm_k  = 1 - exp(-1/(0.020*srate));
+
+erfb_lp_k = 1 - exp(-6.2832*min(6000, 0.45*srate)/srate);
+len_k = 1 - exp(-1/(0.060*srate));
+
+er_size_k = 1 - exp(-1/(0.150*srate));
+
+wet_fast   = 1 - exp(-1/(0.002*srate));
+wet_slow   = 1 - exp(-1/(0.050*srate));
+wet_pk_dec = exp(-1/(5.0*srate));
+
+fdn_w = 0;  pd_w = 0;  er_w = 0;
+wet_env = 0;  wet_pk = 0;
+mix_cur = 1;  early_cur = 1;  late_cur = 1;  a_cur = 0.5;
+ed_cur = 1;  ld_cur = 1;
+pd_len = 0;  mod_d_cur = 0;  mod_pct = 0;  mod_pct_cur = 0;
+hicut_cur = 8000;  locut_cur = 10;
+col_fc_cur = 7000;  col_sat_cur = 0.35;  col_dec_cur = 1;  col_noi_cur = 0.00002;
+col_mod2_cur = 0;  col_mgate_cur = 1;  col_erfb_cur = 0;
+col_hf_cur = 0;    col_tank_cur = 1;   col_tank_mk_cur = 1;  col_tank_on_cur = 1;
+col_on_cur = 1;    col_aa_z1L = 0;  col_aa_z2L = 0;  col_aa_z1R = 0;  col_aa_z2R = 0;
+col_cwL = 0;  col_cwR = 0;
+col_qs = 4096;  col_qs_t = 4096;  col_qon_cur = 1;
+er_l1L = 1;  er_l1R = 1;
+col_cnt = 0;  col_holdL = 0;  col_holdR = 0;
+col_lpL = 0;  col_lpR = 0;
+hf_lpL = 0;  hf_lpR = 0;
+erfb_lpL = 0;  erfb_lpR = 0;
+hf_iL[0] = 0; hf_iL[1] = 0; hf_iL[2] = 0;
+hf_iR[0] = 0; hf_iR[1] = 0; hf_iR[2] = 0;
+lp_z1L = 0;  lp_z2L = 0;  lp_z1R = 0;  lp_z2R = 0;
+hp_z1L = 0;  hp_z2L = 0;  hp_z1R = 0;  hp_z2R = 0;
+dsp_inited = 0;
+dsp_ginit = 0;
+fshelf = 1;  fshelf_tgt = 1;
+wlo_tgt = 0.3;
+col_a = 0.4;
+col_aa_w0 = 2*$pi*0.25;
+col_aa_cw = cos(col_aa_w0);
+col_aa_sw = sin(col_aa_w0);
+col_aa_al = col_aa_sw/(2*sqrt(0.5));
+col_aa_a0 = 1 + col_aa_al;
+col_aa_b0 = (1 - col_aa_cw)*0.5/col_aa_a0;
+col_aa_b1 = (1 - col_aa_cw)/col_aa_a0;
+col_aa_b2 = col_aa_b0;
+col_aa_a1 = -2*col_aa_cw/col_aa_a0;
+col_aa_a2 = (1 - col_aa_al)/col_aa_a0;
+er_mode_cur = slider16;
+
+mode_snap = 0;
+
+function mode_clear_state()
+(
+  memset(fdn_mem, 0, NFDN*max_fdn);
+  fdn_w = 0;
+  memset(fdn_slo, 0, NFDN);
+  memset(fdn_shi, 0, NFDN);
+
+  memset(er_memL, 0, max_er);  memset(er_memR, 0, max_er);
+  er_w = 0;
+  erfb_lpL = 0;  erfb_lpR = 0;
+
+  memset(ap_memL, 0, NAP*ap_max);  memset(ap_memR, 0, NAP*ap_max);
+  memset(ap_iL, 0, NAP);           memset(ap_iR, 0, NAP);
+
+  memset(hf_memL, 0, 3*hf_max);    memset(hf_memR, 0, 3*hf_max);
+  memset(hf_iL, 0, 3);             memset(hf_iR, 0, 3);
+  hf_lpL = 0;  hf_lpR = 0;
+
+  lp_z1L = 0;  lp_z2L = 0;  lp_z1R = 0;  lp_z2R = 0;
+  hp_z1L = 0;  hp_z2L = 0;  hp_z1R = 0;  hp_z2R = 0;
+
+  col_lpL = 0;  col_lpR = 0;
+  col_aa_z1L = 0;  col_aa_z2L = 0;  col_aa_z1R = 0;  col_aa_z2R = 0;
+  col_holdL = 0;  col_holdR = 0;
+  col_cnt = 0;
+
+  wet_env = 0;  wet_pk = 0;  att_t = 0;  att_q = 0;
+);
+
+function dsp_params() local(mode_er, mode_att, mode_damp, mode_mod, mode_smin, col_damp, col_bass, col_mod, col_att, col_er, col_ld, dsp_i, dsp_w, dsp_l1L, dsp_l1R, dsp_g2L, dsp_g2R, dsp_w2L, dsp_w2R, dsp_t, fdamp, size_scale, ld_ap_sc, att_scale, dsp_at_t)
+(
+
+slider16 <= 0 ? (
+  mode_er = 0.50;  mode_att = 0.85;  mode_damp = 0.75;
+  mode_mod = 1.35; mode_smin = 0.35;) : slider16 == 1 ? (
+  mode_er = 0.50;  mode_att = 0.85;  mode_damp = 1.35;
+  mode_mod = 1.60; mode_smin = 0.35;) : slider16 == 2 ? (
+  mode_er = 0.15;  mode_att = 1.15;  mode_damp = 1.25;
+  mode_mod = 1.15; mode_smin = 0.35;) : slider16 == 3 ? (
+  mode_er = 0.40;  mode_att = 0.70;  mode_damp = 0.65;
+  mode_mod = 1.00; mode_smin = 0.45;) : (
+  mode_er = 0.40;  mode_att = 1.10;  mode_damp = 1.00;
+  mode_mod = 1.00; mode_smin = 0.35;);
+
+slider17 == 1 ? (
+  col_damp = 1.00;  col_bass = 1.25;  col_mod = 1.90;  col_on_t = 1;
+  col_att = 1.15;   col_er = 1.30;    col_ld = 1.10;
+  col_fc_t = 12000;  col_sat_t = 0.30;  col_dec_t = 0.80;  col_noi_t = 0.000015;
+  col_mgate_t = 1;   col_mod2_t = 0.35; col_erfb_t = 0.38;
+  col_hf_t = 1;      col_tank_t = 1.15; col_tank_mk_t = 1/1.15; col_tank_on_t = 1;
+  col_qs_t = 16384;
+) : slider17 == 2 ? (
+
+  col_damp = 1.00;  col_bass = 1.00;  col_mod = 1.00;  col_on_t = 0;
+  col_att = 1.00;   col_er = 0.80;    col_ld = 1.00;
+  col_fc_t = 20000;  col_sat_t = 0;     col_dec_t = 0;     col_noi_t = 0;
+  col_mgate_t = 1;   col_mod2_t = 0;    col_erfb_t = 0;
+  col_hf_t = 0;      col_tank_t = 1.00; col_tank_mk_t = 1;  col_tank_on_t = 0;
+  col_qs_t = 0;
+) : (
+  col_damp = 0.75;  col_bass = 1.26;  col_mod = 0.80;  col_on_t = 1;
+  col_att = 1.05;   col_er = 0.95;    col_ld = 1.05;
+  col_fc_t = 7000;   col_sat_t = 0.35;  col_dec_t = 1;     col_noi_t = 0.00015;
+  col_mgate_t = 1;   col_mod2_t = 0;    col_erfb_t = 0;
+  col_hf_t = 0;      col_tank_t = 1.00; col_tank_mk_t = 1;  col_tank_on_t = 1;
+  col_qs_t = 4096;
+);
+
+col_qs_t > 0 ? ( col_qs = col_qs_t; );
+
+slider16 != er_mode_cur ? (
+  er_taps(slider16);
+  er_mode_cur = slider16;
+
+  mode_clear_state();
+
+  mode_snap = 1;
+);
+
+dsp_rt   = max(0.2, min(30, slider3));
+dsp_rtlo = dsp_rt * max(0.5, min(3, slider7)) * col_bass;
+fdamp    = max(200, min(20000, slider4 * mode_damp * col_damp));
+fdamp > 0.49*srate ? ( dsp_chi = 2; ) : ( dsp_chi = 1 - cos(6.2832*fdamp/srate); );
+dsp_chi  = max(0.001, dsp_chi);
+wlo_tgt  = 6.2832*slider6/srate;
+fshelf_tgt = pow(10, slider5/20);
+
+mix_tgt   = slider1*0.01;
+mix_gain_tgt = pow(10, 0.3*mix_tgt);
+
+early_tgt = mode_er*col_er;
+late_tgt  = 1;
+
+ed_tgt = max(0, min(1, slider10*0.01));
+
+ld_tgt = max(0, min(1, slider11*0.01*col_ld));
+
+dsp_w2L = 0;  dsp_w2R = 0;  dsp_g2L = 0;  dsp_g2R = 0;
+
+dsp_l1L = 0;  dsp_l1R = 0;
+dsp_i = 0;
+loop(ER_N,
+(
+  dsp_w = max(0, min(1, 2 + ed_cur*(ER_N - 2) - dsp_i));
+  dsp_l1L += abs(er_gainL[dsp_i]*dsp_w);
+  dsp_l1R += abs(er_gainR[dsp_i]*dsp_w);
+  dsp_g2L += er_gainL[dsp_i]*er_gainL[dsp_i];
+  dsp_g2R += er_gainR[dsp_i]*er_gainR[dsp_i];
+  dsp_w2L += er_gainL[dsp_i]*dsp_w*er_gainL[dsp_i]*dsp_w;
+  dsp_w2R += er_gainR[dsp_i]*dsp_w*er_gainR[dsp_i]*dsp_w;
+  dsp_i += 1;
+));
+er_nL  = dsp_w2L  > 0.00000001 ? min(2, sqrt(dsp_g2L/dsp_w2L))   : 1;
+er_nR  = dsp_w2R  > 0.00000001 ? min(2, sqrt(dsp_g2R/dsp_w2R))   : 1;
+
+er_l1L = max(0.001, dsp_l1L);
+er_l1R = max(0.001, dsp_l1R);
+
+a_tgt     = max(0, min(0.90, (0.20 + 0.55*slider9*0.01)*mode_att*col_att));
+
+dsp_at_t  = slider9*slider9*0.00003;
+att_step  = dsp_at_t > 0 ? 1/(dsp_at_t*srate) : 1;
+att_qn    = 0.010*srate;
+att_scale = 1 + 1.5*slider9*slider9*0.0001;
+pd_tgt    = max(0, min(max_pd - 9, slider2*0.001*srate));
+
+mod_tgt = (0.00005 + 0.0015*slider13*0.01)*mode_mod*col_mod*srate;
+
+mod_pct = 0.000316*slider13*mode_mod*col_mod;
+
+dsp_i = 0;
+loop(NFDN,
+(
+  fdn_phinc[dsp_i] = 6.2831853*slider12*(0.70 + 0.11*dsp_i)/srate;
+  dsp_i += 1;
+));
+
+dsp_i = 0;
+loop(4,
+(
+  fdn_phinc2[dsp_i] = 6.2831853*slider12*(0.43 + 0.07*dsp_i)/srate;
+  dsp_i += 1;
+));
+
+dsp_i = 0;
+loop(NFDN,
+(
+  mod_vcap[dsp_i] = mod_vmax/(fdn_phinc[dsp_i] + 0.000000001);
+  dsp_i += 1;
+));
+
+size_scale = mode_smin + (1 - mode_smin)*max(0, min(100, slider8))*0.01;
+
+ers_tgt = size_scale;
+
+mod_tgt *= size_scale;
+
+ld_ap_sc = 1 + 0.8*(1 - ld_cur);
+dsp_i = 0;
+loop(NAP,
+(
+
+  ap_dtL[dsp_i] = min(ap_max - 2, ap_lenL[dsp_i]*size_scale*att_scale*ld_ap_sc);
+  ap_dtR[dsp_i] = min(ap_max - 2, ap_lenR[dsp_i]*size_scale*att_scale*ld_ap_sc);
+  dsp_i += 1;
+));
+slider16 <= 0 ? (
+  tmp_base[0] = 63;  tmp_base[1] = 74;  tmp_base[2] = 87;  tmp_base[3] = 97;
+  tmp_base[4] = 110; tmp_base[5] = 129; tmp_base[6] = 141; tmp_base[7] = 158;
+) : slider16 == 1 ? (
+  tmp_base[0] = 55;  tmp_base[1] = 66;  tmp_base[2] = 78;  tmp_base[3] = 88;
+  tmp_base[4] = 99;  tmp_base[5] = 115; tmp_base[6] = 127; tmp_base[7] = 143;
+) : slider16 == 2 ? (
+  tmp_base[0] = 23; tmp_base[1] = 28; tmp_base[2] = 31; tmp_base[3] = 38;
+  tmp_base[4] = 42; tmp_base[5] = 47; tmp_base[6] = 53; tmp_base[7] = 60;
+) : slider16 == 3 ? (
+  tmp_base[0] = 11; tmp_base[1] = 14; tmp_base[2] = 16; tmp_base[3] = 19;
+  tmp_base[4] = 23; tmp_base[5] = 25; tmp_base[6] = 29; tmp_base[7] = 32;
+) : (
+  tmp_base[0] = 18; tmp_base[1] = 22; tmp_base[2] = 25; tmp_base[3] = 29;
+  tmp_base[4] = 33; tmp_base[5] = 37; tmp_base[6] = 41; tmp_base[7] = 46;
+);
+dsp_i = 0;
+loop(NFDN,
+(
+  dsp_t = tmp_base[dsp_i]*0.001*srate*size_scale + tmp_off[dsp_i];
+  dsp_t = max(0.004*srate, min(max_fdn - 32, dsp_t));
+  fdn_tgt[dsp_i] = dsp_t;
+  dsp_i += 1;
+));
+
+hicut_tgt = slider14;
+locut_tgt = slider15;
+
+!dsp_inited ? (
+  dsp_i = 0;
+  loop(NFDN, ( fdn_len[dsp_i] = fdn_tgt[dsp_i]; dsp_i += 1; ));
+  dsp_i = 0;
+  loop(NAP, ( ap_dL[dsp_i] = ap_dtL[dsp_i]; ap_dR[dsp_i] = ap_dtR[dsp_i]; dsp_i += 1; ));
+  pd_len = pd_tgt;  mix_cur = mix_tgt;  mix_gain = mix_gain_tgt;  early_cur = early_tgt;  late_cur = late_tgt;
+  ed_cur = ed_tgt;  ld_cur = ld_tgt;
+  a_cur = a_tgt;  mod_d_cur = mod_tgt;  mod_pct_cur = mod_pct;  ers_cur = ers_tgt;  att_t = 0;  att_q = 0;
+  col_fc_cur = col_fc_t;  col_sat_cur = col_sat_t;  col_dec_cur = col_dec_t;  col_noi_cur = col_noi_t;
+  col_mgate_cur = col_mgate_t;  col_mod2_cur = col_mod2_t;  col_erfb_cur = col_erfb_t;
+  col_hf_cur = col_hf_t;  col_tank_cur = col_tank_t;  col_tank_mk_cur = col_tank_mk_t;
+  col_tank_on_cur = col_tank_on_t;
+  col_on_cur = col_on_t;
+  col_qon_cur = col_qs_t > 0;
+  wet_env = 0;  wet_pk = 0;
+  hicut_cur = hicut_tgt;  locut_cur = locut_tgt;
+  dsp_wlo = wlo_tgt;  fshelf = fshelf_tgt;
+  dsp_inited = 1;
+);
+
+mode_snap ? (
+  dsp_i = 0;
+  loop(NFDN, ( fdn_len[dsp_i] = fdn_tgt[dsp_i]; dsp_i += 1; ));
+  dsp_i = 0;
+  loop(NAP, ( ap_dL[dsp_i] = ap_dtL[dsp_i]; ap_dR[dsp_i] = ap_dtR[dsp_i]; dsp_i += 1; ));
+  mode_snap = 0;
+);
+);
+
+function apply_preset(p)
+(
+  p == 1 ? (
+    slider1 = 100; slider2 = 20;  slider3 = 2.2;  slider4 = 8000;  slider5 = -12;
+    slider6 = 400; slider7 = 1.2; slider8 = 70;   slider9 = 40;    slider10 = 80;
+    slider11 = 90; slider12 = 1.2; slider13 = 20; slider14 = 12000; slider15 = 120;
+    slider18 = 1;
+  ) : p == 2 ? (
+    slider1 = 100; slider2 = 10;  slider3 = 1.4;  slider4 = 10000; slider5 = -6;
+    slider6 = 500; slider7 = 1.0; slider8 = 55;   slider9 = 20;    slider10 = 100;
+    slider11 = 70; slider12 = 0.8; slider13 = 15; slider14 = 9000; slider15 = 200;
+    slider18 = 2;
+  ) : p == 3 ? (
+    slider1 = 100; slider2 = 60;  slider3 = 12;   slider4 = 4500;  slider5 = -24;
+    slider6 = 250; slider7 = 1.8; slider8 = 100;  slider9 = 70;    slider10 = 60;
+    slider11 = 100; slider12 = 1.8; slider13 = 60; slider14 = 6000; slider15 = 40;
+    slider18 = 3;
+  ) : (
+    slider1 = 100; slider2 = 20;  slider3 = 4;    slider4 = 6000;  slider5 = -24;
+    slider6 = 300; slider7 = 1.5; slider8 = 100;  slider9 = 50;    slider10 = 100;
+    slider11 = 100; slider12 = 2.53; slider13 = 38; slider14 = 8000; slider15 = 10;
+    slider18 = 0;
+  );
+);
+
+@block
+
+slider18 != pres_last ? (
+  apply_preset(slider18);
+  pres_last = slider18;
+);
+
+dsp_params();
+
+dsp_i = 0;
+loop(NFDN,
+(
+  dsp_Ls  = max(64, fdn_len[dsp_i])/srate;
+  dsp_gmf = pow(0.001, dsp_Ls/dsp_rt);
+  fdn_gt[dsp_i] = dsp_gmf;
+  fdn_glot[dsp_i] = pow(0.001, dsp_Ls/dsp_rtlo)/dsp_gmf - 1;
+  dsp_gv = pow(0.001, dsp_Ls/(0.5*dsp_rt))/dsp_gmf;
+  dsp_tv = (1 - dsp_gv*dsp_gv)/(2*dsp_gv*dsp_gv*dsp_chi);
+
+  dsp_tv > 0.000000000001 ? (
+    fdn_whit[dsp_i] = (sqrt(1 + 4*dsp_tv) - 1)/(2*dsp_tv);
+  ) : (
+    fdn_whit[dsp_i] = 1;
+  );
+
+  dsp_i += 1;
+));
+
+!dsp_ginit ? (
+  dsp_i = 0;
+  loop(NFDN,
+  (
+    fdn_g[dsp_i] = fdn_gt[dsp_i];
+    fdn_glo[dsp_i] = fdn_glot[dsp_i];
+    fdn_whi[dsp_i] = fdn_whit[dsp_i];
+    fdn_ig[dsp_i] = sqrt(max(0.0001, 1 - fdn_g[dsp_i]*fdn_g[dsp_i]));
+    dsp_i += 1;
+  ));
+  dsp_ginit = 1;
+);
+
+dsp_eq_lp(hicut_cur);
+dsp_eq_hp(locut_cur);
+
+col_a = exp(-2*$pi*max(100, min(0.49*srate, col_fc_cur))/srate);
+
+@sample
+
+mix_cur     += (mix_tgt - mix_cur)*sm_k;
+mix_gain    += (mix_gain_tgt - mix_gain)*sm_k;
+early_cur   += (early_tgt - early_cur)*sm_k;
+late_cur    += (late_tgt - late_cur)*sm_k;
+ed_cur      += (ed_tgt - ed_cur)*sm_k;
+ld_cur      += (ld_tgt - ld_cur)*sm_k;
+a_cur       += (a_tgt - a_cur)*sm_k;
+mod_d_cur   += (mod_tgt - mod_d_cur)*sm_k;
+mod_pct_cur += (mod_pct - mod_pct_cur)*sm_k;
+hicut_cur   += (hicut_tgt - hicut_cur)*sm_k;
+locut_cur   += (locut_tgt - locut_cur)*sm_k;
+col_fc_cur  += (col_fc_t - col_fc_cur)*sm_k;
+col_sat_cur += (col_sat_t - col_sat_cur)*sm_k;
+col_dec_cur += (col_dec_t - col_dec_cur)*sm_k;
+col_noi_cur += (col_noi_t - col_noi_cur)*sm_k;
+
+col_mgate_cur  += (col_mgate_t - col_mgate_cur)*sm_k;
+col_mod2_cur   += (col_mod2_t - col_mod2_cur)*sm_k;
+col_erfb_cur   += (col_erfb_t - col_erfb_cur)*sm_k;
+col_hf_cur     += (col_hf_t - col_hf_cur)*sm_k;
+col_tank_cur   += (col_tank_t - col_tank_cur)*sm_k;
+col_tank_mk_cur += (col_tank_mk_t - col_tank_mk_cur)*sm_k;
+col_tank_on_cur += (col_tank_on_t - col_tank_on_cur)*sm_k;
+col_on_cur     += (col_on_t - col_on_cur)*sm_k;
+col_qon_cur    += ((col_qs_t > 0) - col_qon_cur)*sm_k;
+
+dsp_wlo += (wlo_tgt - dsp_wlo)*sm_k;
+fshelf += (fshelf_tgt - fshelf)*sm_k;
+ers_cur += (ers_tgt - ers_cur)*er_size_k;
+dsp_i = 0;
+loop(NFDN,
+(
+  fdn_g[dsp_i]   += (fdn_gt[dsp_i] - fdn_g[dsp_i])*sm_k;
+  fdn_glo[dsp_i] += (fdn_glot[dsp_i] - fdn_glo[dsp_i])*sm_k;
+  fdn_whi[dsp_i] += (fdn_whit[dsp_i] - fdn_whi[dsp_i])*sm_k;
+
+  fdn_ig[dsp_i] = sqrt(max(0.0001, 1 - fdn_g[dsp_i]*fdn_g[dsp_i]));
+  dsp_i += 1;
+));
+dsp_i = 0;
+loop(NAP,
+(
+  ap_dL[dsp_i] += (ap_dtL[dsp_i] - ap_dL[dsp_i])*sm_k;
+  ap_dR[dsp_i] += (ap_dtR[dsp_i] - ap_dR[dsp_i])*sm_k;
+  dsp_i += 1;
+));
+
+dsp_d = 0;
+dsp_i = 0;
+loop(NFDN,
+(
+  dsp_d = (fdn_tgt[dsp_i] - fdn_len[dsp_i])*len_k;
+  dsp_d = max(-0.03, min(0.03, dsp_d));
+  fdn_len[dsp_i] += dsp_d;
+  dsp_i += 1;
+));
+
+dsp_d = (pd_tgt - pd_len)*sm_k;
+pd_len += max(-0.5, min(0.5, dsp_d));
+pd_len = max(0, min(max_pd - 9, pd_len));
+
+pd_memL[pd_w] = spl0;
+pd_memR[pd_w] = spl1;
+dsp_rd = pd_w - pd_len;
+dsp_rd < 0 ? dsp_rd += max_pd;
+dsp_i0 = floor(dsp_rd);
+dsp_fr = dsp_rd - dsp_i0;
+dsp_i1 = dsp_i0 + 1;
+dsp_i1 >= max_pd ? dsp_i1 = 0;
+dsp_xL = pd_memL[dsp_i0]*(1 - dsp_fr) + pd_memL[dsp_i1]*dsp_fr;
+dsp_xR = pd_memR[dsp_i0]*(1 - dsp_fr) + pd_memR[dsp_i1]*dsp_fr;
+pd_w += 1;
+pd_w >= max_pd ? pd_w = 0;
+
+dsp_i = 0;
+loop(NAP,
+(
+  dsp_b = dsp_i*ap_max;
+
+  dsp_k = ap_iL[dsp_i];
+  dsp_rd = dsp_k - ap_dL[dsp_i];
+  dsp_rd < 0 ? dsp_rd += ap_max;
+  dsp_i0 = floor(dsp_rd);
+  dsp_fr = dsp_rd - dsp_i0;
+  dsp_i1 = dsp_i0 + 1;
+  dsp_i1 >= ap_max ? dsp_i1 = 0;
+  dsp_z = ap_memL[dsp_b + dsp_i0] + (ap_memL[dsp_b + dsp_i1] - ap_memL[dsp_b + dsp_i0])*dsp_fr;
+  dsp_wv = dsp_xL + a_cur*dsp_z;
+  ap_memL[dsp_b + dsp_k] = dsp_wv;
+  dsp_xL = dsp_z - a_cur*dsp_wv;
+  dsp_k += 1;
+  dsp_k >= ap_max ? dsp_k = 0;
+  ap_iL[dsp_i] = dsp_k;
+
+  dsp_k = ap_iR[dsp_i];
+  dsp_rd = dsp_k - ap_dR[dsp_i];
+  dsp_rd < 0 ? dsp_rd += ap_max;
+  dsp_i0 = floor(dsp_rd);
+  dsp_fr = dsp_rd - dsp_i0;
+  dsp_i1 = dsp_i0 + 1;
+  dsp_i1 >= ap_max ? dsp_i1 = 0;
+  dsp_z = ap_memR[dsp_b + dsp_i0] + (ap_memR[dsp_b + dsp_i1] - ap_memR[dsp_b + dsp_i0])*dsp_fr;
+  dsp_wv = dsp_xR + a_cur*dsp_z;
+  ap_memR[dsp_b + dsp_k] = dsp_wv;
+  dsp_xR = dsp_z - a_cur*dsp_wv;
+  dsp_k += 1;
+  dsp_k >= ap_max ? dsp_k = 0;
+  ap_iR[dsp_i] = dsp_k;
+
+  dsp_i += 1;
+));
+
+dsp_ain = max(abs(dsp_xL), abs(dsp_xR));
+dsp_hot = dsp_ain > 0.0002 ? 1 : 0;
+
+er_memL[er_w] = dsp_xL;
+er_memR[er_w] = dsp_xR;
+dsp_eL = 0;
+dsp_eR = 0;
+dsp_i = 0;
+loop(ER_N,
+(
+
+  dsp_w = max(0, min(1, 2 + ed_cur*(ER_N - 2) - dsp_i));
+
+  dsp_rd = er_posL[dsp_i]*ers_cur;
+  dsp_k = er_w - dsp_rd;
+  dsp_k < 0 ? dsp_k += max_er;
+  dsp_i0 = floor(dsp_k);
+  dsp_fr = dsp_k - dsp_i0;
+  dsp_i1 = dsp_i0 + 1;
+  dsp_i1 >= max_er ? dsp_i1 = 0;
+  dsp_eL += er_gainL[dsp_i]*dsp_w*(er_memL[dsp_i0] + (er_memL[dsp_i1] - er_memL[dsp_i0])*dsp_fr);
+  dsp_rd = er_posR[dsp_i]*ers_cur;
+  dsp_k = er_w - dsp_rd;
+  dsp_k < 0 ? dsp_k += max_er;
+  dsp_i0 = floor(dsp_k);
+  dsp_fr = dsp_k - dsp_i0;
+  dsp_i1 = dsp_i0 + 1;
+  dsp_i1 >= max_er ? dsp_i1 = 0;
+  dsp_eR += er_gainR[dsp_i]*dsp_w*(er_memR[dsp_i0] + (er_memR[dsp_i1] - er_memR[dsp_i0])*dsp_fr);
+  dsp_i += 1;
+));
+
+dsp_eL *= er_nL;  dsp_eR *= er_nR;
+
+dsp_fbL = (dsp_eL/er_nL)*(col_erfb_cur/er_l1L);
+dsp_fbR = (dsp_eR/er_nR)*(col_erfb_cur/er_l1R);
+erfb_lpL += erfb_lp_k*(dsp_fbL - erfb_lpL);
+erfb_lpR += erfb_lp_k*(dsp_fbR - erfb_lpR);
+col_erfb_cur > 0.000001 ? (
+  er_memL[er_w] += erfb_lpL;
+  er_memR[er_w] += erfb_lpR;
+);
+er_w += 1;
+er_w >= max_er ? er_w = 0;
+
+dsp_S = 0;
+dsp_mgn = 1/(1 + col_mod2_cur);
+dsp_i = 0;
+loop(NFDN,
+(
+  dsp_mv = sin_lut(fdn_ph[dsp_i]);
+  dsp_i >= 4 ? (
+    dsp_mv = (dsp_mv + col_mod2_cur*sin_lut(fdn_ph2[dsp_i - 4]))*dsp_mgn;
+  );
+  dsp_md = min(mod_d_cur, min(mod_pct_cur*fdn_len[dsp_i], mod_vcap[dsp_i]))*col_mgate_cur;
+  dsp_rd = fdn_w - fdn_len[dsp_i] - dsp_md*dsp_mv;
+
+  dsp_rd < 0 ? dsp_rd += max_fdn;
+  dsp_rd < 0 ? dsp_rd += max_fdn;
+  dsp_rd >= max_fdn ? dsp_rd -= max_fdn;
+  dsp_i0 = floor(dsp_rd);
+  dsp_fr = dsp_rd - dsp_i0;
+  dsp_i1 = dsp_i0 + 1;
+  dsp_i1 >= max_fdn ? dsp_i1 = 0;
+  dsp_b = dsp_i*max_fdn;
+  dsp_d = fdn_mem[dsp_b + dsp_i0]*(1 - dsp_fr) + fdn_mem[dsp_b + dsp_i1]*dsp_fr;
+
+  fdn_ph[dsp_i] += fdn_phinc[dsp_i];
+  fdn_ph[dsp_i] >= 2*$pi ? fdn_ph[dsp_i] -= 2*$pi;
+  dsp_i >= 4 ? (
+    fdn_ph2[dsp_i - 4] += fdn_phinc2[dsp_i - 4];
+    fdn_ph2[dsp_i - 4] >= 2*$pi ? fdn_ph2[dsp_i - 4] -= 2*$pi;
+  );
+
+  fdn_slo[dsp_i] += dsp_wlo*(dsp_d - fdn_slo[dsp_i]) + 0.0000000001;
+  dsp_fv = dsp_d + fdn_glo[dsp_i]*fdn_slo[dsp_i];
+  fdn_shi[dsp_i] += fdn_whi[dsp_i]*(dsp_fv - fdn_shi[dsp_i]);
+  dsp_hi = dsp_fv - fdn_shi[dsp_i];
+  dsp_fv = fdn_g[dsp_i]*(fdn_shi[dsp_i] + dsp_hi*fshelf);
+
+  fdn_d[dsp_i] = dsp_d;
+  fdn_f[dsp_i] = dsp_fv;
+  dsp_S += dsp_fv;
+  dsp_i += 1;
+));
+
+dsp_vx = (1 - ld_cur)*fdn_f[0] + ld_cur*dsp_S;
+dsp_vv = 1 + (NFDN - 1)*ld_cur*ld_cur;
+dsp_vc = 2*dsp_vx/dsp_vv;
+dsp_tankL = 0;
+dsp_tankR = 0;
+dsp_i = 0;
+loop(NFDN,
+(
+  dsp_fv = fdn_f[dsp_i];
+  dsp_mx = dsp_fv - dsp_vc*(dsp_i == 0 ? 1 : ld_cur);
+
+  dsp_tw = max(-1, min(1, dsp_mx*col_tank_cur));
+  dsp_sat = (dsp_tw - dsp_tw*dsp_tw*dsp_tw*(1/3))*col_tank_mk_cur;
+  dsp_mx += (dsp_sat - dsp_mx)*col_tank_on_cur;
+
+  dsp_tankL += fdn_d[dsp_i]*fdn_bL[dsp_i];
+  dsp_tankR += fdn_d[dsp_i]*fdn_bR[dsp_i];
+
+  dsp_in = (dsp_xL*fdn_bL[dsp_i] + dsp_xR*fdn_bR[dsp_i])*IN_SC*fdn_ig[dsp_i];
+  fdn_mem[dsp_i*max_fdn + fdn_w] = dsp_mx + dsp_in;
+  dsp_i += 1;
+));
+fdn_w += 1;
+fdn_w >= max_fdn ? fdn_w = 0;
+
+dsp_wetL = dsp_eL*0.30*early_cur + dsp_tankL*OUT_SC*late_cur;
+dsp_wetR = dsp_eR*0.30*early_cur + dsp_tankR*OUT_SC*late_cur;
+
+col_hf_cur > 0.0001 ? (
+  hf_lpL += hf_a*(dsp_wetL - hf_lpL);
+  hf_x = dsp_wetL - hf_lpL;
+  hf_y = hf_x;
+  dsp_i = 0;
+  loop(3,
+  (
+    dsp_b = dsp_i*hf_max;
+    dsp_k = hf_iL[dsp_i];
+    dsp_z = hf_memL[dsp_b + dsp_k];
+    hf_memL[dsp_b + dsp_k] = hf_y + 0.5*dsp_z;
+    hf_y = dsp_z - 0.5*hf_memL[dsp_b + dsp_k];
+    dsp_k += 1;
+    dsp_k >= hf_d[dsp_i] ? dsp_k = 0;
+    hf_iL[dsp_i] = dsp_k;
+    dsp_i += 1;
+  ));
+  dsp_wetL = hf_lpL + hf_x + (hf_y - hf_x)*col_hf_cur;
+
+  hf_lpR += hf_a*(dsp_wetR - hf_lpR);
+  hf_x = dsp_wetR - hf_lpR;
+  hf_y = hf_x;
+  dsp_i = 0;
+  loop(3,
+  (
+    dsp_b = dsp_i*hf_max;
+    dsp_k = hf_iR[dsp_i];
+    dsp_z = hf_memR[dsp_b + dsp_k];
+    hf_memR[dsp_b + dsp_k] = hf_y + 0.5*dsp_z;
+    hf_y = dsp_z - 0.5*hf_memR[dsp_b + dsp_k];
+    dsp_k += 1;
+    dsp_k >= hf_dR[dsp_i] ? dsp_k = 0;
+    hf_iR[dsp_i] = dsp_k;
+    dsp_i += 1;
+  ));
+  dsp_wetR = hf_lpR + hf_x + (hf_y - hf_x)*col_hf_cur;
+);
+
+dsp_wm = max(abs(dsp_wetL), abs(dsp_wetR));
+dsp_wm > wet_env ? (
+  wet_env += (dsp_wm - wet_env)*wet_fast;
+) : (
+  wet_env += (dsp_wm - wet_env)*wet_slow;
+);
+dsp_wm > wet_pk ? ( wet_pk = dsp_wm; ) : ( wet_pk *= wet_pk_dec );
+dsp_hot ? (
+  att_q >= att_qn ? (
+    wet_env < 0.0056*wet_pk + 0.0002 ? (
+      att_t = min(1, wet_env/(wet_pk + 0.0005));
+    ) : (
+      att_t = 1;
+    );
+  );
+  att_q = 0;
+) : (
+  att_q += 1;
+);
+att_t += att_step;
+att_t > 1 ? att_t = 1;
+dsp_wetL *= att_t;
+dsp_wetR *= att_t;
+
+dsp_x = dsp_wetL;
+dsp_y = lp_b0*dsp_x + lp_z1L;
+lp_z1L = lp_b1*dsp_x - lp_a1*dsp_y + lp_z2L;
+lp_z2L = lp_b2*dsp_x - lp_a2*dsp_y;
+dsp_x = dsp_y;
+dsp_y = hp_b0*dsp_x + hp_z1L;
+hp_z1L = hp_b1*dsp_x - hp_a1*dsp_y + hp_z2L;
+hp_z2L = hp_b2*dsp_x - hp_a2*dsp_y;
+dsp_wetL = dsp_y + 0.00000000000000000001;
+
+dsp_x = dsp_wetR;
+dsp_y = lp_b0*dsp_x + lp_z1R;
+lp_z1R = lp_b1*dsp_x - lp_a1*dsp_y + lp_z2R;
+lp_z2R = lp_b2*dsp_x - lp_a2*dsp_y;
+dsp_x = dsp_y;
+dsp_y = hp_b0*dsp_x + hp_z1R;
+hp_z1R = hp_b1*dsp_x - hp_a1*dsp_y + hp_z2R;
+hp_z2R = hp_b2*dsp_x - hp_a2*dsp_y;
+dsp_wetR = dsp_y + 0.00000000000000000001;
+
+col_cwL = dsp_wetL;
+col_cwR = dsp_wetR;
+col_on_cur > 0.0001 ? (
+  col_dec_cur > 0.0001 ? (
+    dsp_x = col_cwL;
+    dsp_y = col_aa_b0*dsp_x + col_aa_z1L;
+    col_aa_z1L = col_aa_b1*dsp_x - col_aa_a1*dsp_y + col_aa_z2L;
+    col_aa_z2L = col_aa_b2*dsp_x - col_aa_a2*dsp_y;
+    col_cwL += (dsp_y - col_cwL)*col_dec_cur;
+    dsp_x = col_cwR;
+    dsp_y = col_aa_b0*dsp_x + col_aa_z1R;
+    col_aa_z1R = col_aa_b1*dsp_x - col_aa_a1*dsp_y + col_aa_z2R;
+    col_aa_z2R = col_aa_b2*dsp_x - col_aa_a2*dsp_y;
+    col_cwR += (dsp_y - col_cwR)*col_dec_cur;
+  );
+  col_qon_cur > 0.0001 ? (
+    dsp_x = floor(col_cwL*col_qs + 0.5)/col_qs;
+    col_cwL += (dsp_x - col_cwL)*col_qon_cur;
+    dsp_x = floor(col_cwR*col_qs + 0.5)/col_qs;
+    col_cwR += (dsp_x - col_cwR)*col_qon_cur;
+  );
+  col_cnt += 1;
+  col_cnt >= 2 ? (
+    col_cnt = 0;
+    col_holdL = col_cwL;
+    col_holdR = col_cwR;
+  );
+  col_cwL = col_cwL*(1 - col_dec_cur) + col_holdL*col_dec_cur;
+  col_cwR = col_cwR*(1 - col_dec_cur) + col_holdR*col_dec_cur;
+
+  col_lpL += (1 - col_a)*(col_cwL - col_lpL);
+  col_lpR += (1 - col_a)*(col_cwR - col_lpR);
+  col_cwL = col_lpL/(1 + col_sat_cur*abs(col_lpL));
+  col_cwR = col_lpR/(1 + col_sat_cur*abs(col_lpR));
+
+  col_cwL += col_noi_cur*(rand(1) - 0.5);
+  col_cwR += col_noi_cur*(rand(1) - 0.5);
+);
+col_on_cur > 0.0001 ? (
+  col_on_cur > 0.9999 ? (
+    dsp_wetL = col_cwL;
+    dsp_wetR = col_cwR;
+  ) : (
+    dsp_wetL += (col_cwL - dsp_wetL)*col_on_cur;
+    dsp_wetR += (col_cwR - dsp_wetR)*col_on_cur;
+  );
+);
+
+spl0 = spl0*(1 - mix_cur) + dsp_wetL*mix_cur;
+spl1 = spl1*(1 - mix_cur) + dsp_wetR*mix_cur;
+
+spl0 *= mix_gain;
+spl1 *= mix_gain;
