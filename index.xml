@@ -1,3 +1,32 @@
 <?xml version="1.0" encoding="utf-8"?>
-<index version="1" name="ZhangXiaowen Scripts">
-</index>
+<index version="1" name="ZhangXiaowen Scripts" commit="995a99fcd72a6536354f50532b29aa16917caa7c">
+<category name="JSFX/Reverb"><reapack name="VahahaVintageVerb Simple.jsfx" type="effect" desc="VahahaVintageVerb Simple"><metadata><description><![CDATA[{\rtf1\ansi\deff0{\fonttbl{\f0 \fswiss Helvetica;}{\f1 \fmodern Courier;}}
+{\colortbl;\red255\green0\blue0;\red0\green0\blue255;}
+\widowctrl\hyphauto
+
+{\pard \ql \f0 \sa180 \li0 \fi0 VintageVerb \u39118 ?\u26684 ?\u31639 ?\u27861 ?\u28151 ?\u21709 ?\u65292 ?5 \u31181 ?\u31354 ?\u38388 ?\u27169 ?\u24335 ?\u12289 ?3 \u31181 ?\u33394 ?\u24425 ?\u12289 ?4 \u32452 ?\u39044 ?\u35774 ?\u12290 ?\par}
+}
+]]></description></metadata><version name="1.0.0" author="ZhangXiaowen" time="2026-12-05T16:07:39Z"><source>https://github.com/ZXW07/ZhangXiaowen-Scripts/raw/995a99fcd72a6536354f50532b29aa16917caa7c/JSFX/Reverb/VahahaVintageVerb%20Simple.jsfx</source></version></reapack></category><metadata><description><![CDATA[{\rtf1\ansi\deff0{\fonttbl{\f0 \fswiss Helvetica;}{\f1 \fmodern Courier;}}
+{\colortbl;\red255\green0\blue0;\red0\green0\blue255;}
+\widowctrl\hyphauto
+
+{\pard \ql \f0 \sa180 \li0 \fi0 \outlinelevel0 \b \fs36 ZhangXiaowen Scripts\par}
+{\pard \ql \f0 \sa180 \li0 \fi0 ZhangXiaowen \u30340 ? REAPER \u33050 ?\u26412 ?\u19982 ? JSFX \u21512 ?\u38598 ?\u65292 ?\u36890 ?\u36807 ? ReaPack \u23433 ?\u35013 ?\u21644 ?\u33258 ?\u21160 ?\u26356 ?\u26032 ?\u12290 ?\par}
+{\pard \ql \f0 \sa180 \li0 \fi0 \outlinelevel1 \b \fs32 \u23433 ?\u35013 ?\par}
+{\pard \ql \f0 \sa180 \li360 \fi-360 1.\tx360\tab \u20808 ?\u23433 ?\u35013 ? {\field{\*\fldinst{HYPERLINK "https://reapack.com/"}}{\fldrslt{\ul
+ReaPack
+}}}
+\u65288 ?REAPER \u25193 ?\u23637 ?\u65289 ?\u12290 ?\par}
+{\pard \ql \f0 \sa180 \li360 \fi-360 2.\tx360\tab \u25171 ?\u24320 ? {\f1 Extensions \u8594 ? ReaPack \u8594 ? Import repositories\u8230 ?}\u12290 ?\par}
+{\pard \ql \f0 \sa180 \li360 \fi-360 3.\tx360\tab \u31896 ?\u36148 ?\u19979 ?\u38754 ?\u30340 ?\u22320 ?\u22336 ?\u24182 ?\u30830 ?\u35748 ?\u65306 ?\par}
+{\pard \ql \f0 \sa180 \li360 \fi0 {\f1 https://github.com/ZXW07/ZhangXiaowen-Scripts/raw/main/index.xml}\par}
+{\pard \ql \f0 \sa180 \li360 \fi-360 4.\tx360\tab \u25171 ?\u24320 ? {\f1 Browse packages}\u65292 ?\u36873 ?\u25321 ?\u38656 ?\u35201 ?\u30340 ?\u21253 ?\u65292 ?\u21491 ?\u38190 ? {\f1 Install}\u12290 ?\sa180\par}
+{\pard \ql \f0 \sa180 \li0 \fi0 \outlinelevel1 \b \fs32 \u26356 ?\u26032 ?\par}
+{\pard \ql \f0 \sa180 \li0 \fi0 \u22312 ? ReaPack \u20013 ?\u25191 ?\u34892 ? {\f1 Synchronize packages}\u12290 ?\u20063 ?\u21487 ?\u20197 ?\u22312 ? ReaPack \u35774 ?\u32622 ?\u20013 ?\u24320 ?\u21551 ?\u21551 ?\u21160 ?\u26102 ?\u33258 ?\u21160 ?\u21516 ?\u27493 ?\u12290 ?\par}
+{\pard \ql \f0 \sa180 \li0 \fi0 \outlinelevel1 \b \fs32 \u21253 ?\u21547 ?\u30340 ?\u21253 ?\par}
+{\pard \ql \f0 \sa180 \li0 \fi0 | \u31867 ?\u22411 ? | \u20998 ?\u31867 ? | \u35828 ?\u26126 ? | | --- | --- | --- | | JSFX | Reverb | VahahaVintageVerb Simple\u65306 ?VintageVerb \u39118 ?\u26684 ?\u31639 ?\u27861 ?\u28151 ?\u21709 ?\u65292 ?5 \u31181 ?\u31354 ?\u38388 ?\u27169 ?\u24335 ?\u12289 ?3 \u31181 ?\u33394 ?\u24425 ?\u12289 ?4 \u32452 ?\u39044 ?\u35774 ? |\par}
+{\pard \ql \f0 \sa180 \li0 \fi0 \u23433 ?\u35013 ?\u21518 ?\u30340 ?\u20301 ?\u32622 ?\u65288 ?ReaPack \u20250 ?\u20197 ?\u20179 ?\u24211 ?\u21517 ? {\f1 ZhangXiaowen Scripts} \u20316 ?\u20026 ?\u39030 ?\u23618 ?\u25991 ?\u20214 ?\u22841 ?\u65289 ?\u65306 ?\par}
+{\pard \ql \f0 \sa0 \li360 \fi-360 \bullet \tx360\tab JSFX\u65306 ?{\f1 REAPER \u36164 ?\u28304 ?\u30446 ?\u24405 ?/Effects/ZhangXiaowen Scripts/<\u20998 ?\u31867 ?>/}\u65288 ?\u20363 ?\u22914 ? {\f1 Reverb/}\u65289 ?\par}
+{\pard \ql \f0 \sa0 \li360 \fi-360 \bullet \tx360\tab Lua \u33050 ?\u26412 ?\u65306 ?{\f1 REAPER \u36164 ?\u28304 ?\u30446 ?\u24405 ?/Scripts/ZhangXiaowen Scripts/<\u20998 ?\u31867 ?>/}\u65288 ?\u20363 ?\u22914 ? {\f1 Reverb/}\u65289 ?\sa180\par}
+}
+]]></description></metadata></index>
